@@ -1,0 +1,9 @@
+repositories:
+  doosan-robot2:
+    type: git
+    url: https://github.com/cafeOS-robotics/doosan-robot2.git
+    version: jazzy
+  RH-P12-RN:
+    type: git
+    url: https://github.com/cafeOS-robotics/RH-P12-RN.git
+    version: master

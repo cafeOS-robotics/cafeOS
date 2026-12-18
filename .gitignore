@@ -1,0 +1,17 @@
+# Local only
+.env
+.env.*
+!.env.example
+external/
+**/build/
+**/install/
+**/log/
+**/__pycache__/
+.venv/
+*.db
+*.db-*
+*.sqlite*
+*.mcap
+*.bag
+*.log
+.local/

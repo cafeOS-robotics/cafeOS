@@ -1,0 +1,26 @@
+x-dev: &dev
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: cafeos-dev:jazzy
+  working_dir: /workspace
+  volumes:
+    - .:/workspace
+  environment:
+    CAFE_MODE: mock
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+  stdin_open: true
+  tty: true
+services:
+  robot-arm:
+    <<: *dev
+    profiles: [robot-arm]
+  serving-robot:
+    <<: *dev
+    profiles: [serving-robot]
+  kiosk:
+    <<: *dev
+    profiles: [kiosk]
+  integration:
+    <<: *dev
+    profiles: [integration]
