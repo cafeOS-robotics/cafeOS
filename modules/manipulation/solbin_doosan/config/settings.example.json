@@ -1,0 +1,99 @@
+{
+  "host": "192.0.2.10",
+  "port": 12345,
+  "namespace": "dsr01",
+  "interface": "eth0",
+  "mode": "real",
+  "step_mm": 1,
+  "max_step_mm": 5,
+  "velocity_scale": 0.02,
+  "acceleration_scale": 0.02,
+  "tool_verified": false,
+  "workspace_bounds_mm": null,
+  "home_joint_degrees": [
+    0,
+    0,
+    90,
+    0,
+    90,
+    0
+  ],
+  "home_verified": false,
+  "gripper": {
+    "model": "RH-P12-RN(A)",
+    "connection": "doosan_flange_x1",
+    "port": 1,
+    "baud_rate": 57600,
+    "device_id": 1,
+    "protocol": "modbus_rtu",
+    "reference_baud_rate": 57600,
+    "reference_device_id": 1,
+    "reference_source": "e0509_gripper_description README",
+    "legacy_open": false,
+    "control_verified": false,
+    "open_position": null,
+    "close_position": null,
+    "goal_current_ma": null,
+    "profile_velocity": null,
+    "profile_acceleration": null,
+    "connection_verified": false,
+    "model_number": 35074,
+    "goal_current_raw": null,
+    "gap_calibrated": false,
+    "nominal_max_gap_mm": 106
+  },
+  "rotation_step_deg": 2,
+  "max_rotation_step_deg": 5,
+  "trial": {
+    "enabled": false,
+    "center_flange_mm": null,
+    "radius_mm": 5,
+    "max_step_mm": 1,
+    "max_joint_delta_deg": 2,
+    "operator_confirmed": false
+  },
+  "control_mode": "normal",
+  "normal_step_mm": 5,
+  "normal_workspace_bounds_mm": null,
+  "tool_mount": {
+    "xyz_m": [
+      0,
+      0,
+      0.03
+    ],
+    "rpy_rad": [
+      0,
+      0,
+      0
+    ],
+    "adapter_collision_radius_m": 0.06,
+    "adapter_visual_radius_m": 0.04,
+    "gripper_collision_box_m": [
+      0.09,
+      0.18,
+      0.155
+    ],
+    "gripper_collision_center_m": [
+      0,
+      0,
+      0.0775
+    ],
+    "measured_adapter_mm": null,
+    "model_revision": "example-unverified-envelope",
+    "grasp_tcp_calibrated": false,
+    "verification": "Illustrative model only; calibrate before real operation."
+  },
+  "jog": {
+    "default_speed_mm_s": 30,
+    "max_speed_mm_s": 100
+  },
+  "hardware_update_rate_hz": 30,
+  "manual_posture": {
+    "entry_joint_degrees": {
+      "joint_3": 90,
+      "joint_5": 90
+    },
+    "entry_tolerance_deg": 3,
+    "down_tolerance_deg": 5
+  }
+}

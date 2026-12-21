@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E0509 행동 녹화 보고서</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#263747;font:15px system-ui,sans-serif}main{max-width:1300px;margin:auto;padding:24px}h1{font-size:25px;margin:0 0 8px}h2{font-size:17px;margin:0 0 12px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}a{color:#165a84}small{color:#596c82}.card{background:white;border:1px solid #d5dfe8;border-radius:10px;padding:16px}.top{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}.top video{width:100%;display:block;background:#111;max-height:420px}.values{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.value{padding:12px;background:#e8eff5;border-radius:6px}.value strong{display:block;font-size:20px;margin-top:8px}.current{grid-column:1/-1}.charts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}.charts .card{min-width:0}.charthead{display:flex;justify-content:space-between;align-items:center}.charthead strong{font-size:15px}canvas{width:100%;height:150px;display:block;cursor:crosshair}.wide{grid-column:1/-1}.wide canvas{height:200px}#note{margin-top:12px;color:#596c82}@media(max-width:850px){.top{grid-template-columns:1fr}.charts{grid-template-columns:repeat(2,1fr)}}@media(max-width:540px){.charts{grid-template-columns:1fr}main{padding:12px}}
+</style></head><body><main>
+<header><div><h1>E0509 행동 녹화 종합 보고</h1><small id="detail"></small></div><div><a href="report.xlsx">Excel 보고서</a> · <a href="samples.csv">CSV 데이터</a></div></header>
+<div class="top"><section class="card"><h2>TOP VIEW CAMERA</h2><video id="video" controls playsinline preload="metadata" src="__VIDEO_SOURCE__"></video><p id="videoError" hidden>영상을 열 수 없습니다. 보고서와 영상이 같은 폴더에 있는지 확인하세요.</p></section><section class="card"><h2>선택 시점 <span id="time">0.00초</span></h2><div class="values" id="values"></div><p id="note">영상을 재생하거나 그래프를 클릭하면 해당 시점의 실제 표본이 표시됩니다.</p></section></div>
+<div id="charts" class="charts"></div><p id="note">초당 1개 실측 표본입니다. 전류가 미수신된 구간은 공란으로 표시합니다.</p>
+</main><script>
+const {rows,info}=__REPORT_DATA__;
+const video=document.querySelector('#video'), values=document.querySelector('#values'), charts=document.querySelector('#charts');
+const names=['J1','J2','J3','J4','J5','J6','그리퍼 전류'], colors=['#187485','#a74f28','#62539b','#387949','#b84e75','#596c82','#165a84'];
+const duration=Math.max(info.duration_seconds||0,rows.at(-1)?.[8]||0,1);
+document.querySelector('#detail').textContent=info.started+' · '+info.fps+' FPS · '+info.samples+'개 표본';
+const panels=names.map((name,i)=>{
+ const value=document.createElement('div');value.className='value'+(i===6?' current':'');value.textContent=name;const valueText=document.createElement('strong');value.append(valueText);values.append(value);
+ const panel=document.createElement('section');panel.className='card'+(i===6?' wide':'');const title=document.createElement('div');title.className='charthead';const head=document.createElement('h2');head.textContent=name+(i===6?' (mA)':' (°)');title.append(head);const canvas=document.createElement('canvas');canvas.setAttribute('aria-label',name+' 시간축 그래프');panel.append(title,canvas);charts.append(panel);
+ const data=rows.filter(r=>Number.isFinite(r[i+1])).map(r=>r[i+1]);let low=Math.min(0,...data),high=Math.max(0,...data);if(low===high){high=1;low=-1}
+ canvas.addEventListener('click',e=>{const rect=canvas.getBoundingClientRect();video.currentTime=Math.max(0,Math.min(video.duration||duration,(e.clientX-rect.left-48)/Math.max(1,rect.width-60)*duration));});
+ return {canvas,valueText,low,high};
+});
+function sampleAt(t){let left=0,right=rows.length;while(left<right){const mid=(left+right)>>1;if(rows[mid][8]<=t+.001)left=mid+1;else right=mid;}return left?rows[left-1]:null;}
+function draw(t){
+ const sample=sampleAt(t);document.querySelector('#time').textContent=t.toFixed(2)+'초';
+ panels.forEach(({canvas,valueText,low,high},i)=>{
+ const value=sample?.[i+1];valueText.textContent=Number.isFinite(value)?value.toFixed(i===6?0:2)+(i===6?' mA':'°'):'—';
+ const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);const c=canvas.getContext('2d');c.scale(dpr,dpr);
+ const l=48,r=w-12,top=8,bottom=h-24;const x=s=>l+(r-l)*s/duration,y=v=>bottom-(bottom-top)*(v-low)/(high-low);const zero=y(0);
+ c.font='11px system-ui';c.fillStyle='#596c82';c.strokeStyle='#d5dfe8';c.lineWidth=1;
+ for(let j=0;j<=4;j++){const v=low+(high-low)*j/4,yp=y(v);c.beginPath();c.moveTo(l,yp);c.lineTo(r,yp);c.stroke();c.fillText(v.toFixed(i===6?0:1),2,yp+4)}
+ c.fillText('0s',l,bottom+18);const label=duration.toFixed(1)+'s';c.fillText(label,r-c.measureText(label).width,bottom+18);
+ c.strokeStyle='#8798a8';c.beginPath();c.moveTo(l,zero);c.lineTo(r,zero);c.stroke();
+ c.fillStyle=colors[i];c.strokeStyle=colors[i];c.lineWidth=1.6;
+ if(i<6){const bw=Math.max(1,Math.min(22,(r-l)/Math.max(1,duration)*.65));for(const row of rows){const v=row[i+1];if(!Number.isFinite(v))continue;const yp=y(v);c.fillRect(Math.max(l,x(row[8])-bw/2),Math.min(yp,zero),Math.min(bw,r-x(row[8])+bw/2),Math.max(1,Math.abs(zero-yp)));}}
+ else{let connected=false;c.beginPath();for(const row of rows){const v=row[7];if(!Number.isFinite(v)){connected=false;continue;}if(connected)c.lineTo(x(row[8]),y(v));else c.moveTo(x(row[8]),y(v));connected=true;}c.stroke();for(const row of rows){if(Number.isFinite(row[7])){c.beginPath();c.arc(x(row[8]),y(row[7]),2,0,Math.PI*2);c.fill();}}}
+ c.strokeStyle='#263747';c.lineWidth=2;c.setLineDash([4,3]);c.beginPath();c.moveTo(x(Math.min(duration,t)),top);c.lineTo(x(Math.min(duration,t)),bottom);c.stroke();c.setLineDash([]);
+ if(Number.isFinite(value)&&sample){c.beginPath();c.fillStyle='#263747';c.arc(x(sample[8]),y(value),3,0,Math.PI*2);c.fill();}
+ });
+}
+let last=-1;function refresh(){const t=video.currentTime||0;if(Math.abs(last-t)>=.035){draw(t);last=t;}requestAnimationFrame(refresh);}
+video.addEventListener('error',()=>document.querySelector('#videoError').hidden=false);
+for(const event of ['seeked','loadedmetadata','timeupdate']) video.addEventListener(event,()=>draw(video.currentTime||0));
+window.addEventListener('resize',()=>draw(video.currentTime||0));draw(0);requestAnimationFrame(refresh);
+</script></body></html>

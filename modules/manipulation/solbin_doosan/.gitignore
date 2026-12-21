@@ -1,0 +1,20 @@
+# Runtime logs, hardware measurements and generated driver overlays
+/logs/
+/driver_overlay/
+/.local/
+__pycache__/
+*.py[cod]
+*.pid
+*.lock
+*.swp
+.env
+.env.*
+
+/references/
+
+/dependencies/moveit_servo/
+
+/dependencies/report/
+/recordings/
+
+/config/settings.json

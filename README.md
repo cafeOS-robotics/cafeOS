@@ -46,6 +46,6 @@ docker compose --profile robot-arm run --rm robot-arm
 
 ## 현재 범위
 
-초기 스캐폴드다. 기존 프로토타입이나 미확정 설계는 아직 이관하지 않았다. ROS 2 어댑터 및 실물 제어는 개발 예정이며 본 저장소는 실제 장비를 구동하지 않는다. 공개 저장소에 실제 IP, 토큰, 고객 데이터, 현장 위치, 캘리브레이션 결과를 커밋하지 않는다.
+초기 스캐폴드와 [E0509 로봇팔 제어 프로토타입](modules/manipulation/solbin_doosan/README.md)을 포함한다. 공통 cafeOS 인터페이스 및 공정 통합은 개발 예정이다. 기본 개발 환경은 실제 장비를 구동하지 않는다. 공개 저장소에 실제 IP, 토큰, 고객 데이터, 현장 위치, 캘리브레이션 결과를 커밋하지 않는다.
 
 자세한 내용: [아키텍처](docs/architecture.md) · [개발 규칙](AGENTS.md) · [역할별 설치](docs/development.md).
