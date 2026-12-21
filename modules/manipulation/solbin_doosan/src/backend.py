@@ -1077,6 +1077,18 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/status': return self.send_json(control.status())
         if path=='/api/devices': return self.send_json(control.devices())
         if path=='/api/diagnose': return self.send_json(control.diagnose())
+        guide_match=re.fullmatch(r'/guide(?:_(0[1-7]))?\.png',path)
+        if guide_match:
+            suffix=f'_{guide_match.group(1)}' if guide_match.group(1) else ''
+            guide=ROOT/'Doc'/f'E0509_UI_Guide{suffix}.png'
+            if not guide.is_file():
+                return self.send_error(404)
+            raw=guide.read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type','image/png')
+            self.send_header('Content-Length',str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
         if path=='/guide.html':
             raw=(ROOT/'src/static/guide.html').read_bytes()
             self.send_response(200)

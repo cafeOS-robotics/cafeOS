@@ -42,6 +42,8 @@ python3 -m pip install --target dependencies/report -r requirements-report.txt
 
 ## 사용
 
+[최신 UI 버튼별 화살표 가이드](Doc/E0509_UI_Guide.png)는 실제 화면 배치를 기준으로 한다. 현장 정보는 가리고 재생 예시는 합성 데이터로 표시한다. 웹의 사용 가이드 버튼에서도 7개 항목을 확인할 수 있다.
+
 모의 환경부터 확인한다. 웹은 로컬 호스트에서 실행된다.
 
 ```bash
