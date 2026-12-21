@@ -20,11 +20,21 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   ws.onmessage=event=>{const m=JSON.parse(event.data);if(pending.has(m.id)){const {r,j}=pending.get(m.id);pending.delete(m.id);m.error?j(m.error):r(m.result)}};
   const call=(method,params={})=>new Promise((r,j)=>{const id=seq++;pending.set(id,{r,j});ws.send(JSON.stringify({id,method,params}))});
   await call('Page.enable');
+  // Screenshot-only browser: prevent even automatic focus-loss/cancel POSTs
+  // from reaching a real robot while inspecting the interface.
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+    const original=window.fetch.bind(window);
+    window.fetch=(input,options={})=>{
+      const method=(options.method||input?.method||'GET').toUpperCase();
+      if(method!=='GET'&&method!=='HEAD')return Promise.resolve(new Response(JSON.stringify({ok:false,message:'Guide capture: read only'}),{headers:{'Content-Type':'application/json'}}));
+      return original(input,options);
+    };
+  })()`});
   await call('Emulation.setDeviceMetricsOverride',{width:1125,height:2900,deviceScaleFactor:1,mobile:false});
   const expression=`(()=>{
     const rect=el=>{const r=el.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,w:r.width,h:r.height,text:el.innerText||el.textContent||el.value||''}};
     const items={};const put=(key,el)=>{if(el){const r=rect(el);if(r.w&&r.h)items[key]=r;}};
-    document.querySelectorAll('button[id],button[data-key],input[id],select[id],#cards,.guide-link,.screen,#robotstate,#tcp,#joints,#planning,#collision,#bringupStatus,#notice,#connectionSteps,#connectionSummary,summary,#gripperStatus,#gripperFeedback,header,.camera .bar,#recordStatus,#recordCurrent,#recordDownloads,#manualPosture,#motionStatus,#motionFeedback,#jointTargets,#jointFeedback').forEach(el=>put(el.id||el.dataset.key||el.className||el.tagName,el));
+    document.querySelectorAll('button[id],button[data-key],input[id],select[id],#cards,.guide-link,.screen,#robotstate,#tcp,#joints,#planning,#collision,#bringupStatus,#notice,#connectionSteps,#connectionSummary,summary,#gripperStatus,#gripperFeedback,#gripperGapReadout,header,.camera .bar,#recordStatus,#recordCurrent,#recordDownloads,#jogInputMode,#jointJogKeys,#jointKeyGrid,#manualPosture,#motionStatus,#motionFeedback,#jointTargets,#jointFeedback').forEach(el=>put(el.id||el.dataset.key||el.className||el.tagName,el));
     const sections={connection:'.connection-panel',cameraPanel:'.camera',recordingPanel:'.recording-panel',controlGrid:'.grid',jointPanel:'.joint-control',planningPanel:'#planning',gripperPanel:'#gripperStatus'};
     for(const [key,selector] of Object.entries(sections)){const el=document.querySelector(selector);put(key,el?.closest('section')||el)}
     put('controlGrid',document.querySelector('.grid'));
@@ -45,7 +55,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await call('Page.navigate',{url:base+'/'});
   await sleep(2000);
   await capture('actual');
-  await call('Runtime.evaluate',{expression:"document.querySelector('details').open=true"});
+  await call('Runtime.evaluate',{expression:"(()=>{const select=document.querySelector('#jogInputMode');if(select){select.value='joint';select.dispatchEvent(new Event('change'));}})()"});
+  await sleep(250);
+  await capture('joint');
+  await call('Runtime.evaluate',{expression:"(()=>{const select=document.querySelector('#jogInputMode');if(select){select.value='cartesian';select.dispatchEvent(new Event('change'));}document.querySelector('details').open=true})()"});
   await sleep(250);
   await capture('settings');
   const report=await call('Runtime.evaluate',{expression:"document.querySelector('#recordDownloads a')?.href",returnByValue:true});

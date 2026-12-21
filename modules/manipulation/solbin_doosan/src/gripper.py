@@ -15,7 +15,8 @@ REGISTERS = {'model':(0,2),'firmware':(6,1),'operating_mode':(11,1),
              'hardware_error':(518,1),'torque':(512,1),'goal_position':(564,4),
              'moving':(570,1),'present_current':(574,2),'present_position':(580,4),
              'current_limit':(38,2),'velocity_limit':(44,4),'acceleration_limit':(40,4),
-             'min_position':(52,4),'max_position':(48,4)}
+             'min_position':(52,4),'max_position':(48,4),
+             'goal_current':(550,2),'profile_acceleration':(556,4),'profile_velocity':(560,4)}
 
 def crc16(data):
     crc=0
@@ -49,6 +50,10 @@ def parse_status(packet,device_id,length):
 MAX_GAP_MM=106.0
 MAX_POSITION=1150
 MAX_FINGER_ANGLE=1.13514578304
+CONFIG_CACHE_SECONDS=60.0
+CONFIG_KEYS=('model_number','device_id','operating_mode','min_position','max_position',
+             'current_limit','velocity_limit','acceleration_limit')
+PROFILE_KEYS=('goal_current','profile_acceleration','profile_velocity')
 
 def nominal_gap(position):
     angle=max(0.0,min(1.0,position/MAX_POSITION))*MAX_FINGER_ANGLE
@@ -79,6 +84,8 @@ class Gripper:
         self.lock=threading.RLock()
         self.current_publisher=node.create_publisher(Float64,namespace+'/solbin/gripper/current_ma',10)
         self.current_sample=None
+        self.configuration_sample=None
+        self.verified_profile=None
         self.client=node.create_client(FlangeExchange,namespace+'/solbin/flange_exchange') if FlangeExchange else None
 
     def exchange(self, packet):
@@ -114,6 +121,9 @@ class Gripper:
             return None
         try:
             return self.read(device_id,'present_current')
+        except Exception:
+            self.invalidate_configuration()
+            raise
         finally:
             self.lock.release()
 
@@ -155,36 +165,53 @@ class Gripper:
                     raise
                 time.sleep(.1)
 
+    def connection_key(self,device_id):
+        return device_id,self.config.get('legacy_open'),self.config.get('baud_rate')
+
+    def invalidate_configuration(self):
+        self.configuration_sample=None
+        self.verified_profile=None
+
+    def read_group(self,device_id,register,count,keys):
+        words=response_words(self.exchange(read_holding(device_id,register,count)),device_id,count)
+        data={}
+        for key in keys:
+            address,length=REGISTERS[key]
+            data[key]=value(words[address//2-register:],address,length,
+                            signed=key in ('present_current','present_position','goal_position'))
+            if key=='present_current':
+                self.publish_current(data[key])
+        return data
+
     def check(self,device_id):
         with self.lock:
+            self.invalidate_configuration()
             return self._check(device_id)
 
     def _check(self,device_id,essential_only=False):
-        model=self.read_retry(device_id,'model')
+        # Read model and mode together, then validate identity before continuing.
+        identity_keys=('model','operating_mode') if essential_only else ('model','operating_mode','firmware')
+        try:
+            state=self.read_group(device_id,0,6,identity_keys)
+        except Exception:
+            state={key:self.read_retry(device_id,key) for key in identity_keys}
+        model=state.pop('model')
         if model!=MODEL_NUMBER:
             raise RuntimeError(f'모델 번호 불일치: {model}')
-        state={'model_number':model,'device_id':device_id}
-        # Contiguous registers can be queried together, reducing the expensive
-        # legacy port open/close cycle. Fall back to individual reads if needed.
+        state.update(model_number=model,device_id=device_id)
         groups=[
             (256,4,('torque','hardware_error')),
-            (285,3,('moving','present_current')),
-            (290,2,('present_position',)),
-            (5,1,('operating_mode',)),
+            (285,7,('moving','present_current','present_position')),
             (19,5,('current_limit','acceleration_limit','velocity_limit')),
             (24,4,('max_position','min_position')),
+            (275,7,PROFILE_KEYS),
         ]
         if not essential_only:
-            groups.extend([(3,1,('firmware',)),(282,2,('goal_position',))])
+            groups.append((282,2,('goal_position',)))
         errors=[]
         for register,count,keys in groups:
             try:
-                words=response_words(self.exchange(read_holding(device_id,register,count)),device_id,count)
-                for key in keys:
-                    address,length=REGISTERS[key]
-                    state[key]=value(words[address//2-register:],address,length,signed=key in ('present_current','present_position','goal_position'))
-                    if key=='present_current':
-                        self.publish_current(state[key])
+                state.update(self.read_group(device_id,register,count,keys))
             except Exception:
                 for key in keys:
                     try:
@@ -196,6 +223,24 @@ class Gripper:
             state['read_error']='; '.join(errors)
         if 'present_position' in state:
             state['gap_mm_estimated']=round(nominal_gap(state['present_position']),1)
+        if not state['partial'] and all(key in state for key in CONFIG_KEYS):
+            self.configuration_sample=(self.connection_key(device_id),time.monotonic(),{key:state[key] for key in CONFIG_KEYS})
+            if all(key in state for key in PROFILE_KEYS):
+                self.verified_profile=tuple(state[key] for key in PROFILE_KEYS)
+        return state
+
+    def command_state(self,device_id):
+        cached=self.configuration_sample
+        if not cached or cached[0]!=self.connection_key(device_id) or time.monotonic()-cached[1]>CONFIG_CACHE_SECONDS:
+            self.invalidate_configuration()
+            return self._check(device_id,essential_only=True)
+        state=dict(cached[2])
+        state.update(self.read_group(device_id,256,4,('torque','hardware_error')))
+        # A power cycle or torque-off may invalidate the cached drive settings.
+        if not state['torque']:
+            self.invalidate_configuration()
+            return self._check(device_id,essential_only=True)
+        state.update(self.motion_feedback(device_id))
         return state
 
     def write_checked(self, packet):
@@ -205,13 +250,17 @@ class Gripper:
 
     def move(self,device_id,action,gap_mm=0):
         with self.lock:
-            return self._move(device_id,action,gap_mm)
+            try:
+                return self._move(device_id,action,gap_mm)
+            except Exception:
+                self.invalidate_configuration()
+                raise
 
     def _move(self,device_id,action,gap_mm):
         if not self.config.get('control_verified'):
             raise RuntimeError('그리퍼 위치 및 안전 프로파일 확인 필요')
         target_close=gap_position(gap_mm)
-        state=self._check(device_id,essential_only=True)
+        state=self.command_state(device_id)
         required=('hardware_error','moving','torque','operating_mode','present_position','min_position','max_position','current_limit','velocity_limit','acceleration_limit')
         if any(key not in state for key in required):
             raise RuntimeError('그리퍼 필수 상태 응답 미수신: '+state.get('read_error',''))
@@ -236,9 +285,12 @@ class Gripper:
         target=open_pos if action=='open' else close_pos
 
         # Apply low current and bounded speed before energizing the actuator.
-        for packet in (write_register(device_id,275,current),write_pair(device_id,278,accel),
-                       write_pair(device_id,280,velocity)):
-            self.write_checked(packet)
+        profile=(current,accel,velocity)
+        if self.verified_profile!=profile:
+            for packet in (write_register(device_id,275,current),write_pair(device_id,278,accel),
+                           write_pair(device_id,280,velocity)):
+                self.write_checked(packet)
+            self.verified_profile=profile
         if not state['torque']:
             self.write_checked(write_pair(device_id,282,state['present_position']))
             self.write_checked(write_register(device_id,256,1))
@@ -257,5 +309,5 @@ class Gripper:
                         'action':action,'partial':False}
             if not feedback['moving']:
                 raise RuntimeError(f'목표 위치 미도달: 현재 위치 {actual}, 목표 {target}. 접촉 또는 오류 확인.')
-            time.sleep(.2)
+            time.sleep(.05)
         raise RuntimeError(f'그리퍼 위치 도달 시간 초과: 현재 {actual}, 목표 {target}')
