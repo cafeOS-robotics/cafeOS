@@ -15,6 +15,9 @@ services:
   robot-arm:
     <<: *dev
     profiles: [robot-arm]
+  omx:
+    <<: *dev
+    profiles: [omx]
   serving-robot:
     <<: *dev
     profiles: [serving-robot]
