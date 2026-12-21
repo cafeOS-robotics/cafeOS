@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="e0509_rh_p12_rn_a">
+  <!-- Example adapter; calibrate locally; planning envelope is added by display_model.py. -->
+  <xacro:arg name="mount_xyz" default="0 0 0.03"/>
+  <xacro:arg name="mount_rpy" default="0 0 0"/>
+  <xacro:arg name="mesh_dir" default=""/>
+  <xacro:arg name="adapter_visual_radius" default="0.04"/>
+  <xacro:arg name="adapter_collision_radius" default="0.06"/>
+  <xacro:property name="mount_translation" value="$(arg mount_xyz)"/>
+  <xacro:property name="adapter_length" value="${float(mount_translation.split()[2])}"/>
+  <xacro:include filename="$(find dsr_description2)/urdf/e0509.urdf"/>
+  <xacro:include filename="rh_p12_rn_a.urdf.xacro"/>
+  <xacro:rh_p12_rn_a prefix="" mesh_dir="$(arg mesh_dir)"/>
+  <xacro:if value="${adapter_length > 0}">
+    <link name="rh_p12_rn_adapter">
+      <visual>
+        <origin xyz="0 0 ${adapter_length/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="$(arg adapter_visual_radius)" length="${adapter_length}"/></geometry>
+        <material name="adapter_dark"><color rgba="0.15 0.15 0.15 1"/></material>
+      </visual>
+      <collision name="adapter_collision">
+        <origin xyz="0 0 ${adapter_length/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="$(arg adapter_collision_radius)" length="${adapter_length}"/></geometry>
+      </collision>
+    </link>
+    <joint name="rh_p12_rn_adapter_mount" type="fixed">
+      <parent link="link_6"/>
+      <child link="rh_p12_rn_adapter"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:if>
+  <joint name="rh_p12_rn_mount" type="fixed">
+    <parent link="link_6"/>
+    <child link="rh_p12_rn_base"/>
+    <origin xyz="$(arg mount_xyz)" rpy="$(arg mount_rpy)"/>
+  </joint>
+</robot>

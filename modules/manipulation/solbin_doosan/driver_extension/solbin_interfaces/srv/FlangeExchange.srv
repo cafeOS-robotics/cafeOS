@@ -1,0 +1,8 @@
+uint8 port
+bool legacy_open
+uint32 baudrate
+uint8[] packet
+---
+bool success
+uint8[] reply
+string message
