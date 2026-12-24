@@ -172,7 +172,28 @@ class BringupManager:
                 cwd=self.root,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
 
     def ensure_servo(self, namespace):
-        if self.graph_has('solbin_servo','/'+namespace):
+        # ROS discovery can lag after a web restart. Check the existing project
+        # processes as well as the graph before launching a new Servo.
+        launch=str(self.root/'moveit/servo.launch.py')
+        launchers=[]
+        nodes=[]
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if entry.stat().st_uid!=os.getuid():
+                    continue
+                argv=entry.joinpath('cmdline').read_bytes().decode().rstrip('\0').split('\0')
+                if launch in argv and f'name:={namespace}' in argv:
+                    launchers.append(entry.name)
+                if (argv and Path(argv[0]).name=='servo_node' and '__node:=solbin_servo' in argv
+                        and f'__ns:=/{namespace}' in argv):
+                    nodes.append(entry.name)
+            except (OSError,UnicodeError):
+                continue
+        if len(launchers)>1 or len(nodes)>1:
+            raise RuntimeError('MoveIt Servo 중복 실행 감지 · 정지 상태에서 중복 프로세스 정리 필요')
+        if launchers or nodes or self.graph_has('solbin_servo','/'+namespace):
             return
         if self.servo_process is not None and self.servo_process.poll() is None:
             return
