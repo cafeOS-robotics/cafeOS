@@ -2,8 +2,8 @@ repositories:
   doosan-robot2:
     type: git
     url: https://github.com/cafeOS-robotics/doosan-robot2.git
-    version: jazzy
+    version: 81d27254bf58c5ef47a22ff30f0fe0cac484d96d  # feature/flange-modbus: gripper driver, FRP42/D455F/plate URDF, joint_load topic, payload tools (live-tested 2026-12-26)
   RH-P12-RN-A:
     type: git
     url: https://github.com/cafeOS-robotics/RH-P12-RN-A.git
-    version: jazzy
+    version: 0e4d4cfc9c2cfec370f3966c1102068a92d65fec  # jazzy: joint_upper macro parameter
