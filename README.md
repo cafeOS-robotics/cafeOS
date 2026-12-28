@@ -21,13 +21,14 @@ docker compose --profile robot-arm build
 docker compose --profile robot-arm run --rm robot-arm
 ```
 
-다른 역할은 serving-robot, kiosk, integration으로 바꾼다. 현재 Compose는 공통 개발 셸이며 완성된 장비 제어 이미지가 아니다. 로봇팔 패키지 의존성은 별도 검증 후 추가할 예정이다.
+다른 역할은 omx, serving-robot, kiosk, integration으로 바꾼다. 현재 Compose는 공통 개발 셸이며 완성된 장비 제어 이미지가 아니다. 로봇팔 패키지 의존성은 별도 검증 후 추가할 예정이다.
 
 ## 역할과 소유권
 
 | 팀 | 책임 |
 | --- | --- |
 | robot-arm | Doosan, 그리퍼, 컵/용기 파지, 정량 투입, 세척 |
+| omx | OpenManipulator-X (OMX), 두산 로봇팔 보조 작업 및 협업 제어 |
 | serving-robot | Pinky, Nav2, 도킹, 인계 후 서빙 |
 | kiosk | 메뉴, 주문, 진행 상태 UI |
 | integration | 공통 인터페이스, 시스템 통합 및 시험 |

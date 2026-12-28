@@ -4,7 +4,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 if [[ $# -eq 0 ]]; then
   printf 'Select your role:\n'
-  select role in robot-arm serving-robot kiosk integration; do
+  select role in robot-arm omx serving-robot kiosk integration; do
     [[ -n "$role" ]] && break
   done
 else
@@ -12,6 +12,7 @@ else
 fi
 case "${role:-}" in
   robot-arm) manifest=arm ;;
+  omx) manifest=omx ;;
   serving-robot) manifest=serving ;;
   kiosk) manifest=kiosk ;;
   integration) manifest=integration ;;
