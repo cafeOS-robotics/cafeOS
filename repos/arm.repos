@@ -2,7 +2,7 @@ repositories:
   doosan-robot2:
     type: git
     url: https://github.com/cafeOS-robotics/doosan-robot2.git
-    version: 81d27254bf58c5ef47a22ff30f0fe0cac484d96d  # feature/flange-modbus: gripper driver, FRP42/D455F/plate URDF, joint_load topic, payload tools (live-tested 2026-12-26)
+    version: a95e943a9de24ace5dde96491c86c4a8312e569a  # feature/flange-modbus: + gripper latency fix, touch/bed-level probing, table frame, view modes, spiral test (live-tested 2026-12-28)
   RH-P12-RN-A:
     type: git
     url: https://github.com/cafeOS-robotics/RH-P12-RN-A.git
