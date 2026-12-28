@@ -322,8 +322,6 @@ class Control(Node):
                 return result(False,'실물 그리퍼 연결이 필요합니다.')
             if self.data.get('state')!=1 or not self.gripper_state or (self.jog and self.jog.active()) or self.planning in ('계획 중','실행 중','영점 복귀 실행 중','관절 이동 실행 중','새 목표 정지 대기'):
                 return result(False,'로봇 정지 및 실제 그리퍼 상태 확인 필요')
-            if body.get('manual_keyboard') is True and not self.manual_posture_allowed(enter=True):
-                return result(False,self.manual_posture_status()['message'])
             if body.get('approved') is not True or not self.motion_armed:
                 return result(False,'사용자 그리퍼 동작 승인 필요')
             self.gripper_checking=True
@@ -631,7 +629,7 @@ class Control(Node):
         allowed=downward and (entry or self.manual_posture_latched)
         return {'allowed':bool(allowed),'entry':bool(entry),'downward':bool(downward),'tilt_deg':tilt,
                 'latched':self.manual_posture_latched,
-                'message':'하향 파지 자세 · 수동 조종 가능' if allowed else '수동 조종 잠금 · 표준 Home (J3/J5 90°, 그리퍼 하향)에서 진입'}
+                'message':'하향 파지 자세 · 로봇팔 수동 조종 가능' if allowed else '로봇팔 수동 조종 잠금 · 표준 Home (J3/J5 90°, 그리퍼 하향)에서 진입 · 그리퍼 개폐 가능'}
 
     def manual_posture_allowed(self, enter=False):
         status=self.manual_posture_status()
@@ -652,7 +650,11 @@ class Control(Node):
         if not SIMULATION:
             if not self.network_ok or self.disconnected:
                 reasons.append('실물 연결 확인 필요')
-            if self.data.get('state') not in ((1,2) if replacing else (1,)) or self.data.get('mode')!=1:
+            if self.data.get('state') in (3,10):
+                alarm=self.data.get('alarm',{}).get('index')
+                description=' · 관절 위치 추종 오류' if alarm in (7073,1025) else ''
+                reasons.append(f'Safe Off · 마지막 알람 {alarm if alarm is not None else "미확인"}{description} · 안전 확인 후 정상 복구 필요')
+            elif self.data.get('state') not in ((1,2) if replacing else (1,)) or self.data.get('mode')!=1:
                 reasons.append('Standby / Autonomous 필요')
             if self.data.get('controllers',{}).get('dsr_moveit_controller')!='active':
                 reasons.append('dsr_moveit_controller 활성 필요')
@@ -663,6 +665,8 @@ class Control(Node):
                 reasons.append('일반 조종용 실제 장착 충돌 모델 검증 필요')
             elif not self.active_tool_model_ready():
                 reasons.append('MoveIt 장착 충돌 모델 확인 필요')
+            elif self.jog and self.jog.output.get_publisher_count()>1:
+                reasons.append('MoveIt Servo 중복 궤적 발행 · 중복 노드 정리 필요')
             elif not self.jog or not self.jog.ready():
                 reasons.append('MoveIt Servo 연속 조종 연결 필요')
         return reasons
@@ -711,9 +715,9 @@ class Control(Node):
         if not isinstance(token,str) or not 8<=len(token)<=80:
             return result(False,'유효한 조종 입력 필요')
         if operation=='start':
-            ok,message=self.jog.start(token,body.get('axis'),body.get('sign'),body.get('speed'))
+            ok,message=self.jog.start(token,body.get('axis'),body.get('sign'),body.get('speed'),body.get('mode','cartesian'),body.get('directions'))
         elif operation=='pulse':
-            ok,message=self.jog.pulse(token,body.get('speed'))
+            ok,message=self.jog.pulse(token,body.get('speed'),body.get('directions'))
         else:
             self.jog.stop(token)
             ok,message=True,self.jog.message
@@ -808,6 +812,15 @@ class Control(Node):
             fixed=[]
             if home:
                 targets=list(self.config['home_joint_degrees'])
+            elif 'joint_targets' in body:
+                requested=body['joint_targets']
+                if not isinstance(requested,dict) or not requested or any(key not in {'1','2','3','4','5','6'} for key in requested):
+                    return result(False,'유효한 동시 관절 목표 필요')
+                targets=[math.degrees(value) for value in current]
+                for key,angle in requested.items():
+                    targets[int(key)-1]=angle
+                fixed=[i for i in range(6) if str(i+1) not in requested]
+                label='동시 관절 이동' if len(requested)>1 else f'J{next(iter(requested))} 이동'
             elif 'joint' in body:
                 index=body['joint']
                 if type(index) is not int or not 1<=index<=6:
@@ -913,12 +926,19 @@ class Control(Node):
             limit_flange_speed(trajectory,speed/1000.0)
             self.planning='영점 복귀 실행 중' if home else '관절 이동 실행 중'
             ok,message=self.trajectory_executor.execute(trajectory,lambda:self.execution_healthy(generation),max_duration=1800)
+            if ok:
+                error=self.verify_actual_joint_goal(names,targets,generation)
+                if error is None or error>0.5:
+                    ok=False
+                    message=f'{label} 실측 목표 미도달' + (f' · 최대 관절 오차 {error:.2f}°' if error is not None else ' · 정지 상태 또는 관절 수신 미확인')
+                else:
+                    message=f'{label} 완료 · 최대 실측 오차 {error:.2f}°'
             with self.lock:
                 if generation!=self.plan_generation:
                     return result(False,'최신 관절 목표로 대체됨')
                 if not ok:
                     self.disarm(f'{label} 컨트롤러 오류 또는 실행 중단')
-            return result(ok,f'{label} 완료' if ok else message,executed=ok,targets_deg=targets)
+            return result(ok,message,executed=ok,targets_deg=targets)
         except Exception as e:
             message=str(e)
             return result(False,message)
@@ -930,6 +950,24 @@ class Control(Node):
                     self.finite_motion_generation=None
                 if generation==self.plan_generation:
                     self.planning=locals().get('message','관절 계획 실패')
+
+    def verify_actual_joint_goal(self,names,targets,generation):
+        """Confirm physical arrival and rest before treating an action as complete."""
+        deadline=time.monotonic()+2.0
+        error=None
+        while time.monotonic()<deadline and self.execution_healthy(generation):
+            with self.lock:
+                positions=self.data.get('joints',{})
+                velocities=self.data.get('velocities',{})
+                values=[positions.get(name) for name in names]
+                speeds=[velocities.get(name) for name in names]
+                if all(isinstance(v,(int,float)) and math.isfinite(v) for v in values+speeds):
+                    stationary=(SIMULATION or self.data.get('state')==1) and max(map(abs,speeds))<.03
+                    error=max(abs(math.degrees(value)-target) for value,target in zip(values,targets)) if stationary else None
+                    if error is not None and error<=.5:
+                        return error
+            time.sleep(.08)
+        return error if self.execution_healthy(generation) else None
 
     def verify_actual_translation(self,start,target,axis,sign,generation):
         if axis not in ('x','y','z'):
@@ -1077,7 +1115,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/status': return self.send_json(control.status())
         if path=='/api/devices': return self.send_json(control.devices())
         if path=='/api/diagnose': return self.send_json(control.diagnose())
-        guide_match=re.fullmatch(r'/guide(?:_(0[1-7]))?\.png',path)
+        guide_match=re.fullmatch(r'/guide(?:_(0[1-8]))?\.png',path)
         if guide_match:
             suffix=f'_{guide_match.group(1)}' if guide_match.group(1) else ''
             guide=ROOT/'Doc'/f'E0509_UI_Guide{suffix}.png'

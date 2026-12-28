@@ -27,6 +27,7 @@ const jointRows=Array.from({length:6},(_,i)=>{
  return {actual,input,button};
 });
 let jointInputsInitialized=false;
+let pendingJointTargets={};
 const jointFeedback=message=>{$('jointFeedback').textContent=message};
 function refreshJointTargets(){
  const ready=state.connected&&state.joints;
@@ -54,7 +55,7 @@ async function sendTarget(path,body,feedback){
   const response=await api(path,body);
   if(revision===targetUiRevision){feedback(response?.message||'목표 명령 실패');notify(response?.message||'목표 명령 실패')}
  }catch(e){if(revision===targetUiRevision)feedback(String(e))}
- finally{if(revision===targetUiRevision){targetUiPending=false;busy=false}}
+ finally{if(revision===targetUiRevision){targetUiPending=false;busy=false;pendingJointTargets={}}}
 }
 async function moveJoint(index){
  if((busy&&!targetUiPending)||gripperBusy||heldJog||state.jog?.active){jointFeedback('이전 이동 정지 후 다시 실행하세요.');return}
@@ -63,7 +64,16 @@ async function moveJoint(index){
  if(!execute&&targetUiPending){jointFeedback('이전 명령 처리 중');return}
  const rows=index===undefined?jointRows:[jointRows[index]];
  if(rows.some(row=>row.input.value.trim()===''||!row.input.checkValidity())){jointFeedback('허용 범위 내 목표 각도를 입력하세요.');return}
- const body=index===undefined?{angles_deg:rows.map(row=>Number(row.input.value)),execute,speed_mm_s:speed()}:{joint:index+1,angle_deg:Number(rows[0].input.value),execute,speed_mm_s:speed()};
+ let body;
+ if(index===undefined){
+  const targets=rows.map(row=>Number(row.input.value));pendingJointTargets=Object.fromEntries(targets.map((value,i)=>[i+1,value]));
+  body={angles_deg:targets,execute,speed_mm_s:speed()};
+ }else{
+  const targets=targetUiPending&&execute?{...pendingJointTargets}:{};
+  targets[index+1]=Number(rows[0].input.value);
+  pendingJointTargets=targets;
+  body={joint_targets:targets,execute,speed_mm_s:speed()};
+ }
  await sendTarget('joint/move',body,jointFeedback);
 }
 async function refresh(){if(refreshing)return;refreshing=true;const revision=approvalRevision;try{const next=await api('status');if(revision!==approvalRevision||armPending){next.motion_enabled=state.motion_enabled;next.disarm_reason=state.disarm_reason;}else if(heartbeatActive&&!next.motion_enabled){heartbeatActive=false;$('motionFeedback').textContent='실행 승인 해제 · '+(next.disarm_reason||next.motion_blockers?.join(' · ')||'상태 확인 필요');}state=next;if(!gripperPrefsLoaded&&state.config.gripper?.connection_verified){$('gripperId').value=state.config.gripper.device_id;$('gripperBaud').value=state.config.gripper.baud_rate;$('legacyFlange').checked=state.config.gripper.legacy_open;gripperPrefsLoaded=true}if(state.config.mode==='simulation'){document.querySelector('.badge').textContent='SIMULATION · 모의 실행';if(!state.attached){$('host').value='127.0.0.1';$('ns').value='e0509_sim'}}const items=[['Robot',state.connected?'연결 확인':state.ros_joint_fresh?'ROS 수신 · 실물 미확인':'연결 대기',state.connected],['Gripper',state.gripper_checking?'응답 확인 중':state.gripper_state?(state.gripper_state.partial?'모델 응답 · 일부 상태 미확인':'응답 확인'):state.gripper_error?'응답 실패':'미확인',!!state.gripper_state],['Camera',state.camera_connected?'수신 중':'대기',state.camera_connected],['MoveIt 2',state.moveit?'서비스 확인':'대기',state.moveit],['ROS 2',state.ros_joint_fresh?'관절 수신 '+fmt(state.hz)+' Hz':'웹 노드 활성',state.ros]];
@@ -78,6 +88,8 @@ $('placeholder').hidden=state.camera_connected;$('view').hidden=!state.camera_co
 if(state.camera_connected&&!$('view').getAttribute('src'))$('view').setAttribute('src','/camera.mjpg');
 if(!state.camera_connected&&$('view').getAttribute('src'))$('view').removeAttribute('src');
 updateRecording();
+const estimatedGap=state.gripper_state?.gap_mm_estimated;
+$('gripperGapReadout').textContent=Number.isFinite(estimatedGap)?'현재 추정 '+estimatedGap.toFixed(1)+' mm':'현재 간격 — mm';
 $('gripperFeedback').textContent=state.gripper_checking?'RS485 응답 확인 중…':state.gripper_error?'연결 실패 · '+state.gripper_error:state.gripper_state?(state.gripper_state.partial?'모델 응답 확인 · '+state.gripper_state.read_error:'그리퍼 실제 상태 확인 완료'):'Check Gripper로 실제 장치 응답을 확인하세요.';$('gripperStatus').textContent=JSON.stringify({flange:state.flange_config,gripper:state.gripper_state},null,2);$('robotstate').textContent=state.state_label+' / '+state.mode_label+' · Last Alarm '+(state.alarm?.index??'N/A');
 const b=state.bringup||{};const labels={running:'실행 중',stopped:'중지',starting:'시작 중',stopping:'종료 중',restarting:'재시작 중',connecting:'연결 중',external_node:'외부 컨트롤러 실행 중',disabled:'시뮬레이션'};
 $('bringupStatus').textContent='Bringup: '+(labels[b.state]||'확인 중')+(b.processes?.length?' · PID '+b.processes.map(p=>p.pid).join(', '):'')+' · '+(b.message||'');
@@ -154,11 +166,12 @@ const grip=async action=>{
  if(heldJog||state.jog?.active){motionFeedback('로봇팔을 정지한 뒤 그리퍼를 조작하세요.');return}
  if(!state.gripper_state){motionFeedback('그리퍼 실제 모델 및 상태 확인 필요');return}
  if(!executionApproved()){motionFeedback('실물 실행 승인을 먼저 확인하세요.');return}
- const gap=Number($('gripperGap').value);
- if(!Number.isFinite(gap)||gap<0||gap>106){motionFeedback('핑거 간격은 0~106 mm로 입력하세요.');return}
+ const input=$('gripperGap'),gap=Number(input.value);
+ if(!input.value.trim()||!input.checkValidity()||!Number.isFinite(gap)||gap<0||gap>106){motionFeedback('닫힘 목표 간격을 0~106 mm로 입력하세요.');return}
  gripperBusy=true;
+ motionFeedback('그리퍼 '+(action==='open'?'최대 열림':action==='close'?'닫기 · '+(gap===0?'최대 닫힘':gap+' mm'):'열기/닫기 · 닫힘 '+(gap===0?'최대':gap+' mm'))+' 명령 전송 중…');
  try{
-  const r=await command('gripper/move',{action,approved:true,gap_mm:gap,manual_keyboard:action==='toggle'});
+  const r=await command('gripper/move',{action,approved:true,gap_mm:gap});
   motionFeedback(r?.message||'그리퍼 명령 실패');
  }finally{gripperBusy=false}
 };
@@ -166,6 +179,24 @@ $('gripperOpen').onclick=()=>grip('open');$('gripperClose').onclick=()=>grip('cl
 $('checkGripper').onclick=()=>{const legacy=$('legacyFlange').checked;if(legacy&&!confirm('첨부 코드의 통신 조건을 확인했습니다. legacy X1 포트를 열어 읽기 전용 상태 조회를 수행하시겠습니까?'))return;command('gripper',{device_id:$('gripperId').value===''?null:Number($('gripperId').value),legacy_open:legacy,baud_rate:Number($('gripperBaud').value)})};
 $('stop').onclick=()=>{setKeyboardEnabled(false);releaseApproval('manual')};
 const axes={ArrowUp:['x',1],ArrowDown:['x',-1],ArrowLeft:['y',-1],ArrowRight:['y',1],Control:['z',-1],' ':['z',1],q:['yaw',1],e:['yaw',-1]};
+const jointAxes={};
+for(const [i,negative] of [...'asdfgh'].entries()){
+ const name='joint_'+(i+1),positive=String(i+1);
+ jointAxes[positive]=[name,1];jointAxes[negative]=[name,-1];
+ const cell=document.createElement('div'),label=document.createElement('strong');label.textContent='J'+(i+1);cell.append(label);
+ for(const [key,sign] of [[negative,'−'],[positive,'+']]){
+  const b=document.createElement('button');b.dataset.key=key;b.textContent=key.toUpperCase()+' '+sign;cell.append(b);
+ }
+ $('jointKeyGrid').append(cell);
+}
+const inputMode=()=>$('jogInputMode').value;
+const inputsFor=mode=>mode==='joint'?jointAxes:axes;
+$('jogInputMode').onchange=()=>{
+ releaseJog();const joint=inputMode()==='joint';
+ $('cartesianJogKeys').hidden=joint;$('jointJogKeys').hidden=!joint;
+ $('jogInputMode').blur();
+ motionFeedback(joint?'관절 모드 · 1~6 (+), A/S/D/F/G/H (−) 동시 입력':'TCP 모드 · 방향/회전 키 동시 입력');
+};
 async function plan(key){
  if(!axes[key]&&key!=='Enter')return;
  if(!$('armed').checked){motionFeedback('키보드 조작 활성화를 체크하세요.');return}
@@ -190,42 +221,60 @@ const textEntry=el=>el.matches('input:not([type=checkbox]),select,textarea,[cont
 const speed=()=>Number($('jogSpeed').value);
 $('jogSpeed').oninput=()=>{$('jogSpeedValue').textContent=speed()+' mm/s'};
 $('jogSpeed').onchange=()=>$('jogSpeed').blur();
-const paintHeld=key=>document.querySelectorAll('[data-key]').forEach(el=>el.dataset.held=String(el.dataset.key===key));
+const paintHeld=keys=>document.querySelectorAll('[data-key]').forEach(el=>el.dataset.held=String(keys?.has(el.dataset.key)||false));
+function directionsFor(session){
+ const result={},map=inputsFor(session.mode);
+ for(const key of session.keys){const [axis,sign]=map[key];result[axis]=(result[axis]||0)+sign;}
+ return result;
+}
 async function sendJogPulse(session){
  if(heldJog!==session||!session.started||session.pulsePending)return;
  if(!executionApproved()||!document.hasFocus()||document.hidden){releaseJog();return}
- session.pulsePending=true;
+ session.pulsePending=true;const revision=session.revision;
  try{
-  const r=await api('jog/pulse',{token:session.token,speed:speed()});
+  const r=await api('jog/pulse',{token:session.token,speed:speed(),directions:directionsFor(session)});
   if(heldJog!==session)return;
   if(!r.ok){motionFeedback(r.message);releaseJog(false)}
   else motionFeedback(r.message);
  }catch(e){if(heldJog===session){releaseJog();motionFeedback('연속 조종 통신 종료')}}
- finally{session.pulsePending=false}
+ finally{session.pulsePending=false;if(heldJog===session&&session.revision!==revision)sendJogPulse(session)}
 }
 async function beginJog(key){
- if(!axes[key]||busy||gripperBusy||modePending)return;
- if(heldJog?.key===key)return;
- if(heldJog)releaseJog();
- if($('planOnly').checked||state.control_mode==='trial'||state.config?.mode==='simulation'){await plan(key);return}
+ const mode=inputMode(),map=inputsFor(mode);
+ if(!map[key]||busy||gripperBusy||modePending)return;
+ if(heldJog){
+  if(heldJog.mode!==mode)return;
+  if(!heldJog.keys.has(key)){heldJog.keys.add(key);heldJog.revision++;paintHeld(heldJog.keys);sendJogPulse(heldJog)}
+  return;
+ }
+ if($('planOnly').checked||state.control_mode==='trial'||state.config?.mode==='simulation'){
+  if(mode==='joint'){motionFeedback('관절 동시 조종에는 일반 수동 실행 승인이 필요합니다.');return}
+  await plan(key);return;
+ }
  if(!$('armed').checked){motionFeedback('키보드 조작 활성화를 체크하세요.');return}
  if(!executionApproved()||!document.hasFocus()||document.hidden){motionFeedback('실행 승인을 확인하세요.');return}
  if(!state.connected||!state.moveit){motionFeedback('로봇 및 MoveIt 연결 필요');return}
  if(!state.manual_posture?.allowed){motionFeedback(state.manual_posture?.message||'하향 자세 잠금');return}
- const session={key,token:crypto.randomUUID(),started:false,pulsePending:false};
- heldJog=session;paintHeld(key);
+ if(mode==='joint'&&!state.jog?.joint_ready){motionFeedback('MoveIt 관절 조종 입력 연결 필요');return}
+ const session={mode,keys:new Set([key]),token:crypto.randomUUID(),started:false,pulsePending:false,revision:0};
+ heldJog=session;paintHeld(session.keys);
  try{
-  // A direction change may arrive while the preceding command is braking.
-  // Retry only while the same physical key is still held.
   const deadline=performance.now()+1000;
   while(heldJog===session){
-   const r=await api('jog/start',{token:session.token,axis:axes[key][0],sign:axes[key][1],speed:speed()});
+   const r=await api('jog/start',{token:session.token,mode,directions:directionsFor(session),speed:speed()});
    if(heldJog!==session){api('jog/stop',{token:session.token}).catch(()=>{});return}
    if(r.ok){session.started=true;await sendJogPulse(session);return}
    if(r.message!=='이전 이동 정지 대기'||performance.now()>=deadline){motionFeedback(r.message);releaseJog(false);return}
-   await new Promise(resolve=>setTimeout(resolve,80));
+   await new Promise(resolve=>setTimeout(resolve,40));
   }
  }catch(e){if(heldJog===session){releaseJog();motionFeedback('연속 조종 시작 실패')}}
+}
+function releaseKey(key){
+ const session=heldJog;
+ if(!session?.keys.has(key))return;
+ session.keys.delete(key);session.revision++;
+ if(!session.keys.size){releaseJog();return}
+ paintHeld(session.keys);sendJogPulse(session);
 }
 function releaseJog(send=true){
  const session=heldJog;
@@ -233,25 +282,25 @@ function releaseJog(send=true){
  heldJog=null;paintHeld(null);
  if(send)api('jog/stop',{token:session.token}).then(r=>motionFeedback(r.message)).catch(()=>motionFeedback('정지 요청 · 입력 신호 중단'));
 }
-setInterval(()=>{if(heldJog)sendJogPulse(heldJog)},80);
+setInterval(()=>{if(heldJog)sendJogPulse(heldJog)},40);
 document.addEventListener('keydown',e=>{
  if($('motionDialog').open)return;
  if(e.key==='Escape'){$('stop').click();return}
  if(textEntry(e.target))return;
  if(e.key==='Home'&&!e.repeat){e.preventDefault();$('home').click();return}
  const key=e.key.length===1?e.key.toLowerCase():e.key;
- if(!axes[key]&&key!=='Enter')return;
+ if(!inputsFor(inputMode())[key]&&key!=='Enter')return;
  e.preventDefault();
  if(e.repeat)return;
  if(key==='Enter'){if($('armed').checked)grip('toggle');return}
  beginJog(key);
 });
-document.addEventListener('keyup',e=>{const key=e.key.length===1?e.key.toLowerCase():e.key;if(heldJog?.key===key){e.preventDefault();releaseJog()}});
+document.addEventListener('keyup',e=>{const key=e.key.length===1?e.key.toLowerCase():e.key;if(heldJog?.keys.has(key)){e.preventDefault();releaseKey(key)}});
 document.querySelectorAll('[data-key]').forEach(b=>{
  const key=b.dataset.key;
  if(key==='Enter'){b.onclick=()=>grip('toggle');return}
  b.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();b.setPointerCapture(e.pointerId);beginJog(key)});
- for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,e=>{if(heldJog?.key===key)releaseJog()});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,()=>releaseKey(key));
 });
 $('armMotion').onclick=()=>{
  const blockers=state.finite_motion_active?state.replacement_blockers:state.motion_blockers;if(blockers?.length){$('motionFeedback').textContent='실행 승인 불가 · '+blockers.join(' · ');return}
@@ -312,6 +361,7 @@ $('home').onclick=async()=>{
  if(heldJog||state.jog?.active){releaseJog();motionFeedback('연속 조종 정지 후 Home을 누르세요.');return}
  if(busy&&!targetUiPending)return;
  if(!execute&&targetUiPending)return;
+ pendingJointTargets=execute?Object.fromEntries((state.config?.home_joint_degrees||[]).map((value,i)=>[i+1,value])):{};
  await sendTarget('home',{execute,speed_mm_s:speed()},motionFeedback);
 };
 setInterval(()=>{if(heartbeatActive&&document.hasFocus()&&!document.hidden)api('heartbeat',{}).catch(()=>{})},300);

@@ -19,11 +19,14 @@ registers = {0:35074,3:0x010c,5:0x0500,256:0,259:0,282:0,283:0,
              285:0,287:0,290:0,291:0,19:500,20:1000,21:0,
              22:1000,23:0,24:1150,25:0,26:0,27:0}
 
+transactions=[]
+
 def receive(request,response):
     packet=bytes(request.packet)
     assert request.port==1 and packet[0]==1
     fc=packet[1]
     reg=int.from_bytes(packet[2:4],'big')
+    transactions.append((fc,reg))
     if fc==3:
         count=int.from_bytes(packet[4:6],'big')
         data=b''.join(registers.get(reg+i,0).to_bytes(2,'big') for i in range(count))
@@ -65,7 +68,15 @@ try:
     assert len(current_samples)>before and current_samples[-1]==registers[287]
     assert registers[256]==1
     assert nominal_gap(registers[290])>=25
+    before_transactions=len(transactions)
     assert adapter.move(1,'toggle')['present_position']==0
+    warm_transactions=transactions[before_transactions:]
+    assert len(warm_transactions)==4, warm_transactions
+    assert not any(fc in (6,16) and reg in (275,278,280) for fc,reg in warm_transactions)
+    print('Warm gripper toggle uses',len(warm_transactions),'RS485 transactions; unchanged profiles are not rewritten')
+    assert adapter.move(1,'toggle',84)['present_position']==gap_position(84)
+    assert 84<=nominal_gap(registers[290])<84.2
+    assert adapter.move(1,'toggle',84)['present_position']==0
     assert adapter.move(1,'toggle',0)['present_position']==1150
     print('Mock gripper: grouped read, torque-on, gap-limited close, open and full close verified')
 finally:

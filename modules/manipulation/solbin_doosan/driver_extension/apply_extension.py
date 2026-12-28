@@ -136,4 +136,4 @@ replace_once(cpp,'void OnMonitoringDataExCB(const LPMONITORING_DATA_EX pData)\n{
 replace_once(root/'config/dsr_controller2.yaml','update_rate: 100  # Hz','update_rate: 30  # Hz')
 
 # The trajectory controller consumes rolling Servo trajectories while a key is held.
-replace_once(root/'config/dsr_controller2.yaml',"  dsr_moveit_controller:\n    ros__parameters:\n      command_interfaces:","  dsr_moveit_controller:\n    ros__parameters:\n      allow_nonzero_velocity_at_trajectory_end: true\n      interpolate_from_desired_state: true\n      cmd_timeout: 0.2\n      command_interfaces:")
+replace_once(root/'config/dsr_controller2.yaml',"  dsr_moveit_controller:\n    ros__parameters:\n      command_interfaces:","  dsr_moveit_controller:\n    ros__parameters:\n      allow_nonzero_velocity_at_trajectory_end: true\n      interpolate_from_desired_state: true\n      set_last_command_interface_value_as_state_on_activation: false\n      cmd_timeout: 0.2\n      command_interfaces:")

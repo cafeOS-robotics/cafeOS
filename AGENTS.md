@@ -1,10 +1,10 @@
-# Mandatory development rules
+# Development rules
 
-- Read README.md, docs/architecture.md, docs/development.md and the relevant module README before editing.
-- Ask which role the developer owns before cloning vendor repositories, installing dependencies or building images. Use scripts/setup.sh and Compose profiles, never install all roles by default.
-- Ubuntu 24.04 / ROS 2 Jazzy. Keep paths relative; container workspace is /workspace. Rebuild build/install/log after moving natively. Do not commit external clones, .env, caches, bag recordings or databases.
-- Preserve upstream branches. Make feature branches and PRs for custom changes; track vendor forks separately and pin exact tested commits in .repos before release.
-- Core must not depend on vendor SDKs. Mock, simulator and real adapters share the same contract. No hardware actuation by default; the user must explicitly authorize live testing with local safety checks.
-- Treat unknown physical state and command timeouts conservatively; never blindly replay dispensing or movement. Agree on status and recovery contracts before implementing.
-- If developing an API, bind to localhost until authentication and network exposure are reviewed. Never commit actual credentials, device network addresses or private calibration.
-- Do not claim a build or live test passed without observed results. Run available tests, document limitations.
+This project is currently used by the two robot-arm developers only. Keep the rules light.
+
+- The owner's (cse1598) requests are carried out directly without extra confirmation: cloning, installing, building, branching, committing, pushing, forking and removing unneeded repositories or branches included.
+- Ubuntu 24.04 / ROS 2 Jazzy. Keep paths relative; container workspace is /workspace. Do not commit external clones, .env, caches, bag recordings or databases.
+- Vendor forks may be reshaped freely (unneeded upstream branches can be deleted). Pin tested commits in .repos when a setup is known to work.
+- Physical safety: never move the arm or gripper unless the operator has confirmed the work area and e-stop on site. Treat unknown physical state and command timeouts conservatively; never blindly replay dispensing or movement.
+- Never commit real credentials, device network addresses or private calibration. Bind development APIs to localhost.
+- Do not claim a build or live test passed without observed results.

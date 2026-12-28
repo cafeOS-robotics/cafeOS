@@ -6,8 +6,8 @@
 
 - 로컬 웹 Robot Connection으로 Bringup, ROS 2 상태, MoveIt 및 Servo 준비, 플랜지 RS485 그리퍼와 RGB 카메라 연결 확인.
 - 실측 관절/TCP 상태, 단일 관절 및 6축 목표 입력, 표준 자세 [0, 0, 90, 0, 90, 0]°, MoveIt 계획·충돌 검사.
-- 하향 파지 자세에서 키 유지 기반 연속 조그, 방향 키 XY, Ctrl/Space Z, Q/E 탑뷰 회전, 1–100 mm/s 속도 설정, 목표 갱신 및 취소.
-- 플랜지 X1 Modbus RTU 읽기/승인된 개폐 및 핑거 간격 설정. Present Current(574, 2 bytes signed, 1mA)를 ROS 2 Float64 토픽으로 공개.
+- 하향 파지 자세에서 키 유지 기반 다중 TCP 조그, 방향 키 XY, Ctrl/Space Z, Q/E 탑뷰 회전 및 선택 가능한 J1~J6 동시 관절 조그(1~6 양의 방향, A/S/D/F/G/H 음의 방향). 1–100 mm/s 플랜지 상한, 일부 키 해제 및 모든 키 정지, 여러 관절 목표 병합·검증 및 취소.
+- 플랜지 X1 Modbus RTU 읽기/승인된 개폐 및 핑거 간격 직접 설정(0~106 mm, 0.1mm). 팔 정지 상태에서 그리퍼 개폐는 팔의 하향 자세 잠금 예외. 0은 최대 닫힘, 양수는 명목 목표 간격, 열기는 최대 열림. 간격 입력과 Open/Close는 Keyboard Control 내에 배치한다. 현재 간격은 기본 핑거 링크 모델 추정값이며 장착 접촉 패드 안쪽 실측 면은 별도 보정 대상이다. 동일 연결에서 검증된 구성 캐시 및 불필요 프로파일 쓰기 제거. Present Current(574, 2 bytes signed, 1mA)를 ROS 2 Float64 토픽으로 공개.
 - RealSense RGB 848×480 / 60 FPS 우선 프로파일, MJPEG 미리보기.
 - 행동 녹화 및 Excel·CSV·MP4·HTML 보고서. 1초 단위 J1~J6 각도와 그리퍼 전류, 각 관절 세로 막대와 전류 선 그래프, 영상 동기 재생.
 - Linux 바탕화면 보고서 폴더의 날짜/순번(시작 시각) 자동 정리.
@@ -42,7 +42,7 @@ python3 -m pip install --target dependencies/report -r requirements-report.txt
 
 ## 사용
 
-[최신 UI 버튼별 화살표 가이드](Doc/E0509_UI_Guide.png)는 실제 화면 배치를 기준으로 한다. 현장 정보는 가리고 재생 예시는 합성 데이터로 표시한다. 웹의 사용 가이드 버튼에서도 7개 항목을 확인할 수 있다.
+[최신 UI 버튼별 화살표 가이드](Doc/E0509_UI_Guide.png)는 실제 화면 배치를 기준으로 한다. 현장 정보는 가리고 재생 예시는 합성 데이터로 표시한다. 웹의 사용 가이드 버튼에서도 8개 항목을 확인할 수 있다.
 
 모의 환경부터 확인한다. 웹은 로컬 호스트에서 실행된다.
 
@@ -71,6 +71,8 @@ E0509_SIMULATION=1 E0509_WEB_PORT=8766 ./scripts/start.sh
 
 ```bash
 python3 tests/bringup_mock.py
+# ROS 2 환경 source 후
+python3 tests/jog_mock.py
 # ROS 2 및 확장 인터페이스를 source한 후
 ROS_DOMAIN_ID=49 ROS_LOCALHOST_ONLY=1 python3 tests/gripper_mock.py
 ```
@@ -78,3 +80,5 @@ ROS_DOMAIN_ID=49 ROS_LOCALHOST_ONLY=1 python3 tests/gripper_mock.py
 프로토타입에서 실제 로봇 상태와 전류 읽기, 60 FPS 카메라, Excel 및 HTML 보고서 생성을 검증했다. 해당 현장 설정과 녹화 데이터는 공개 이관에서 제외했다. 공개용 통합 브랜치의 모의 검증 결과와 후속 작업은 [검증 기록](Doc/Validation.md)을 참고한다.
 
 제조사 소스, 라이선스 및 참조는 [ThirdParty README](Doc/ThirdParty/README.md)를 참고한다.
+
+그리퍼 통신 지연 개선 현황 및 공식 문헌은 [응답 속도 분석](Doc/Gripper_Response_Analysis.md)을 참고한다.
