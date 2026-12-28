@@ -2,8 +2,8 @@ repositories:
   doosan-robot2:
     type: git
     url: https://github.com/cafeOS-robotics/doosan-robot2.git
-    version: jazzy
+    version: a95e943a9de24ace5dde96491c86c4a8312e569a  # feature/flange-modbus: + gripper latency fix, touch/bed-level probing, table frame, view modes, spiral test (live-tested 2026-12-28)
   RH-P12-RN-A:
     type: git
     url: https://github.com/cafeOS-robotics/RH-P12-RN-A.git
-    version: jazzy
+    version: 0e4d4cfc9c2cfec370f3966c1102068a92d65fec  # jazzy: joint_upper macro parameter
