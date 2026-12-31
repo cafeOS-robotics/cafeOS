@@ -1,0 +1,56 @@
+--- dsr_hardware2/include/dsr_hardware2/dsr_hw_interface2.h
++++ dsr_hardware2/include/dsr_hardware2/dsr_hw_interface2.h
+@@ -82,6 +82,9 @@
+     std::chrono::steady_clock::time_point last_tick_{std::chrono::steady_clock::now()};
+     double total_time_sec_{0.0};
+     bool idle_{false};
++    // Last cycle whose command differed from the one before (see write()).
++    bool holding_{false};
++    std::chrono::steady_clock::time_point last_command_change_{};
+ private:
+     std::string drcf_ip_;
+     std::string drcf_rt_ip_;
+--- dsr_hardware2/src/dsr_hw_interface2.cpp
++++ dsr_hardware2/src/dsr_hw_interface2.cpp
+@@ -62,6 +62,9 @@
+ // How long one RT sample may be repeated before it counts as a stall, at the
+ // 100 Hz default rate. Scaled up for slower loops where one period is longer.
+ constexpr double g_k_rt_stale_timeout_s = 0.1;
++// servoj_rt gets a target time of about 0.67 s. Keep commanding the end pose at zero
++// velocity for longer than that, so a move never ends on a command that is still moving.
++constexpr double g_k_end_hold_s = 1.0;
+ 
+ // Parses a whole decimal integer, so "1.5", "2x" and "" are rejected.
+ static bool parse_whole_int(const std::string& text, int& value)
+@@ -678,7 +681,20 @@
+     // Accumulate simulated time
+     total_time_sec_ += effective_dt;
+ 
+-    if (positionCommandRunning(pre_joint_position_command_, joint_position_command_))
++    const bool command_changed = positionCommandRunning(pre_joint_position_command_, joint_position_command_);
++    if (command_changed)
++    {
++        last_command_change_ = now_cpu;
++        holding_ = (mode_ == "real");
++    }
++    else if (holding_)
++    {
++        const ROBOT_STATE robot_state = m_Drfl.get_robot_state();
++        holding_ = std::chrono::duration<double>(now_cpu - last_command_change_).count() < g_k_end_hold_s
++                && (robot_state == STATE_STANDBY || robot_state == STATE_MOVING);
++    }
++
++    if (command_changed || holding_)
+     {
+         if (idle_)
+         {
+@@ -697,7 +713,8 @@
+             }
+             else {
+                 pos[idx_control] = static_cast<float>(joint_position_command_[idx_ros] * (180.0 / M_PI));
+-                vel[idx_control] = static_cast<float>(joint_velocities_command_[idx_ros] * (180.0 / M_PI));
++                vel[idx_control] = command_changed
++                        ? static_cast<float>(joint_velocities_command_[idx_ros] * (180.0 / M_PI)) : 0.0f;
+                 idx_ros++;
+             }
+         }
