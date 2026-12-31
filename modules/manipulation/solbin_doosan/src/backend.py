@@ -953,7 +953,8 @@ class Control(Node):
 
     def verify_actual_joint_goal(self,names,targets,generation):
         """Confirm physical arrival and rest before treating an action as complete."""
-        deadline=time.monotonic()+2.0
+        # The driver holds the end pose for 1 s after a move, so Standby may come later than the arrival.
+        deadline=time.monotonic()+4.0
         error=None
         while time.monotonic()<deadline and self.execution_healthy(generation):
             with self.lock:
